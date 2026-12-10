@@ -40,6 +40,27 @@ export class DocumentLines {
 }
 
 /**
+ * Converts the line/column positions that @glimmer/syntax reports back
+ * to offsets. Glimmer counts `\r\n`, `\n`, and a lone `\r` as one
+ * line break each, so this table must count the same breaks.
+ */
+class GlimmerLines {
+  constructor(source) {
+    this.lineStarts = [0];
+    for (let i = 0; i < source.length; i++) {
+      const code = source.charCodeAt(i);
+      if (code === 10 /* \n */ || (code === 13 /* \r */ && source.charCodeAt(i + 1) !== 10)) {
+        this.lineStarts.push(i + 1);
+      }
+    }
+  }
+
+  positionToOffset(pos) {
+    return this.lineStarts[pos.line - 1] + pos.column;
+  }
+}
+
+/**
  * Glimmer visitor keys map with "Glimmer" prefix.
  * Computed once at module load.
  */
@@ -95,7 +116,7 @@ function removeFromParent(nodes) {
 export function processTemplate(templateContent, codeLines, options = {}) {
   const { templateRange, tokens: generateTokens = false } = options;
   const offset = templateRange[0];
-  const docLines = offset === 0 ? codeLines : new DocumentLines(templateContent);
+  const docLines = new GlimmerLines(templateContent);
 
   const toFileRange = (loc) => [
     offset + docLines.positionToOffset(loc.start),
