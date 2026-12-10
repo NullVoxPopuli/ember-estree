@@ -81,31 +81,11 @@ describe("AST snapshots — individual Glimmer nodes", () => {
             "value": "Hello",
           },
         ],
-        "closeTag": {
-          "data": {
-            "hbsPositions": {},
-            "kind": "HbsPosition",
-            "source": Source {
-              "module": "an unknown module",
-              "source": "<h1>Hello</h1>",
-            },
-          },
-          "isInvisible": false,
-        },
+        "closeTag": {},
         "comments": [],
         "modifiers": [],
         "name": "h1",
-        "openTag": {
-          "data": {
-            "hbsPositions": {},
-            "kind": "HbsPosition",
-            "source": {
-              "module": "an unknown module",
-              "source": "<h1>Hello</h1>",
-            },
-          },
-          "isInvisible": false,
-        },
+        "openTag": {},
         "params": [],
         "parts": [
           {
@@ -229,31 +209,11 @@ describe("AST snapshots — full templates (positions stripped)", () => {
                 "value": "Hello",
               },
             ],
-            "closeTag": {
-              "data": {
-                "hbsPositions": {},
-                "kind": "HbsPosition",
-                "source": Source {
-                  "module": "an unknown module",
-                  "source": "<h1>Hello</h1>",
-                },
-              },
-              "isInvisible": false,
-            },
+            "closeTag": {},
             "comments": [],
             "modifiers": [],
             "name": "h1",
-            "openTag": {
-              "data": {
-                "hbsPositions": {},
-                "kind": "HbsPosition",
-                "source": {
-                  "module": "an unknown module",
-                  "source": "<h1>Hello</h1>",
-                },
-              },
-              "isInvisible": false,
-            },
+            "openTag": {},
             "params": [],
             "parts": [
               {
@@ -329,31 +289,11 @@ describe("AST snapshots — full templates (positions stripped)", () => {
                 "type": "GlimmerMustacheStatement",
               },
             ],
-            "closeTag": {
-              "data": {
-                "hbsPositions": {},
-                "kind": "HbsPosition",
-                "source": Source {
-                  "module": "an unknown module",
-                  "source": "<div class="main">{{@content}}</div>",
-                },
-              },
-              "isInvisible": false,
-            },
+            "closeTag": {},
             "comments": [],
             "modifiers": [],
             "name": "div",
-            "openTag": {
-              "data": {
-                "hbsPositions": {},
-                "kind": "HbsPosition",
-                "source": {
-                  "module": "an unknown module",
-                  "source": "<div class="main">{{@content}}</div>",
-                },
-              },
-              "isInvisible": false,
-            },
+            "openTag": {},
             "params": [],
             "parts": [
               {
@@ -403,6 +343,22 @@ describe("AST snapshots — ranges and locs", () => {
     const text = h1.children[0];
     expect(text.type).toBe("GlimmerTextNode");
     expect(source.slice(text.start, text.end)).toBe("Hello");
+  });
+
+  it("element openTag and closeTag give file lines and columns", () => {
+    const source = `const a = 1;\nconst X = <template>\n  <h1>Hello</h1>\n</template>;\n`;
+    const ast = parse(source, { filePath: "component.gjs" });
+    const template = ast.program.body[1].declarations[0].init;
+    const h1 = template.body.find((node) => node.type === "GlimmerElementNode");
+
+    expect(h1.openTag).toEqual({
+      start: { line: 3, column: 2 },
+      end: { line: 3, column: 6 },
+    });
+    expect(h1.closeTag).toEqual({
+      start: { line: 3, column: 11 },
+      end: { line: 3, column: 16 },
+    });
   });
 
   it("node locs have correct line/column", () => {

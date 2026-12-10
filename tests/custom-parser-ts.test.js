@@ -304,4 +304,27 @@ describe("toTree — custom parser (typescript-eslint) — Glimmer nodes are pro
     expect(tpl).toBeTruthy();
     expect(tpl.body?.[0]?.type).toBe("GlimmerTextNode");
   });
+
+  it("splices in each template's tokens, with lines that end at every line break", () => {
+    for (const lineBreak of ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}"]) {
+      const source = [
+        "const Bar = <template>",
+        '  <input disabled class="a">',
+        "  {{! b }}",
+        "</template>;",
+        "export default Bar;",
+      ].join(lineBreak);
+      const result = toTree(source, { parser: tsParseForESLint, tokens: true });
+      const tpl = findNode(result.ast, "GlimmerTemplate");
+      expect(tpl.loc).toEqual({ start: { line: 1, column: 12 }, end: { line: 4, column: 11 } });
+      const { tokens } = result.ast;
+      expect(tokens.slice(3, 3 + tpl.tokens.length)).toEqual(tpl.tokens);
+      // The empty value of `disabled` is not a token.
+      expect(tokens.filter((token) => token.range[0] === token.range[1])).toEqual([]);
+      const comment = tokens.find((token) => token.type === "Block");
+      expect(comment.loc.start).toEqual({ line: 3, column: 2 });
+      expect(tokens.at(-1).loc.start.line).toBe(5);
+      expect(result.templateErrors).toEqual([]);
+    }
+  });
 });

@@ -5,7 +5,7 @@
  */
 import { toTree, glimmerVisitorKeys, DocumentLines } from "ember-estree";
 import { analyze, Reference, Scope, Variable, Definition } from "eslint-scope";
-import { isKeyword } from "@glimmer/syntax";
+import { isKeyword } from "glimmerust/syntax";
 
 /**
  * Add `range` and `loc` to every AST node. ESLint requires both.
@@ -169,10 +169,15 @@ export function parseForESLint(code, options = {}) {
     range: t.range || [t.start, t.end],
     type: typeof t.type === "string" ? t.type : t.type?.label || "Punctuator",
   }));
-  program.comments = (program.comments || []).map((c) => ({
-    ...c,
-    range: c.range || [c.start, c.end],
-  }));
+  // parseFile puts the comments on the program, with offsets only. ESLint
+  // also reads `range` and `loc`, so add them in place.
+  for (const comment of program.comments) {
+    comment.range ??= [comment.start, comment.end];
+    comment.loc ??= {
+      start: docLines.offsetToPosition(comment.start),
+      end: docLines.offsetToPosition(comment.end),
+    };
+  }
   program.range = program.range || [program.start, program.end];
   program.loc = program.loc || {
     start: { line: 1, column: 0 },

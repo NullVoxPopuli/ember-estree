@@ -1,6 +1,5 @@
-import { parseSync } from "oxc-parser";
+import { parseFile } from "glimmerust/gjs";
 
-import { toTree } from "./parse.js";
 import { print } from "./print.js";
 
 /**
@@ -62,28 +61,24 @@ function scrub(node, seen = new WeakSet()) {
 }
 
 /**
- * oxc-parser is error-tolerant and hands back a partial AST for broken
- * input. Builders build source *you* wrote in the template string, so a
- * parse error is always a bug in the caller — surface it instead of
+ * glimmerust's parseFile is error-tolerant and hands back a partial AST for
+ * broken input. Builders build source *you* wrote in the template string, so
+ * a parse error is always a bug in the caller — surface it instead of
  * returning the partial tree.
  *
- * @param {string} placeholderJS
+ * @param {string} source
+ * @return {object[]} the statements of the program
  */
-function throwingParser(placeholderJS) {
-  const result = parseSync("builder.ts", placeholderJS);
+function parseOrThrow(source) {
+  const file = parseFile(source, { filename: "builder.gts" });
+  const errors = [...file.errors, ...file.templateErrors];
 
-  if (result.errors.length > 0) {
-    const messages = result.errors.map((error) => error.message).join("\n");
+  if (errors.length > 0) {
+    const messages = errors.map((error) => error.message).join("\n");
     throw new SyntaxError(`could not build AST from template string:\n${messages}`);
   }
 
-  return {
-    ast: {
-      type: "File",
-      program: result.program,
-      comments: result.comments,
-    },
-  };
+  return file.program.body;
 }
 
 /**
@@ -114,8 +109,7 @@ export function statements(strings, ...values) {
     source += toCode(value) + strings[i + 1];
   }
 
-  const result = toTree(source, { filePath: "builder.gts", parser: throwingParser });
-  const body = result.ast.program.body;
+  const body = parseOrThrow(source);
 
   for (const node of body) {
     scrub(node);

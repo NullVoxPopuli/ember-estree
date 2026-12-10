@@ -31,11 +31,11 @@ console.log(ast.type); // "File"
 console.log(ast.program.body.length); // 2 — ImportDeclaration + ClassDeclaration
 ```
 
-Script syntax errors do not throw. oxc-parser reports them on `ast.errors`, and on an unrecoverable error it returns an empty `program.body`; check `ast.errors` to tell that apart from an empty file.
+Syntax errors do not throw. Script errors are on `ast.errors` and template errors are on `ast.templateErrors`, each with its `start` and `end` in the file. The tree still covers the rest of the file. A node that stands in for code that could not be parsed has `recovered: "missing"` or `recovered: "bogus"`.
 
 ```js
 let ast = toTree(`let planets = []);`);
-ast.program.body.length; // 0
+ast.program.body.length; // 3, the declaration, a recovered statement for `)` and `;`
 ast.errors.length; // 1
 ```
 
@@ -126,13 +126,13 @@ Both `toTree` and `parse` accept an options object as their second argument.
 
 All options are optional.
 
-| Option         | Type                                              | Description                                                                                                           |
-| -------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `filePath`     | `string`                                          | Used for language detection.                                                                                          |
-| `tokens`       | `boolean`                                         | Generate a flat `ast.tokens` array. Required by ESLint; skipped by default so codemods and type-checkers pay nothing. |
-| `templateOnly` | `boolean`                                         | Parse the source as a raw Glimmer template. Use for `.hbs` files.                                                     |
-| `parser`       | `(placeholderJS: string) => { ast, ... }`         | Use a custom JS/TS parser instead of the default oxc-parser. See [Custom parser](#custom-parser).                     |
-| `visitors`     | `VisitorMap` <br /> or `(outerAst) => VisitorMap` | Callbacks fired on every node during traversal — JS/TS and Glimmer — in a single pass. See [Visitors](#visitors).     |
+| Option         | Type                                              | Description                                                                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `filePath`     | `string`                                          | Used for language detection. It must end in `.gjs`, `.js`, `.mjs` or `.cjs` (JavaScript), `.gts`, `.ts`, `.mts` or `.cts` (TypeScript), or `.hbs` (a template, as with `templateOnly`), and any other name throws a `TypeError`. Without it the file is parsed as TypeScript, and a warning is logged once. |
+| `tokens`       | `boolean`                                         | Generate a flat `ast.tokens` array. Required by ESLint; skipped by default so codemods and type-checkers pay nothing.                                                                                                                                                                                       |
+| `templateOnly` | `boolean`                                         | Parse the source as a raw Glimmer template, and return `{ ast, comments, errors }`. Use for `.hbs` files. A `filePath` that ends in `.hbs` does the same.                                                                                                                                                   |
+| `parser`       | `(placeholderJS: string) => { ast, ... }`         | Use a custom JS/TS parser instead of the default glimmerust parser. See [Custom parser](#custom-parser).                                                                                                                                                                                                    |
+| `visitors`     | `VisitorMap` <br /> or `(outerAst) => VisitorMap` | Callbacks fired on every node during traversal — JS/TS and Glimmer — in a single pass. See [Visitors](#visitors).                                                                                                                                                                                           |
 
 Handler signature is `(node, path) => void`, where `path = { node, parent, parentPath }` — a linked list that walks all the way back through the JS/TS root, so visitors can locate the enclosing scope or class from within a Glimmer subtree.
 
@@ -150,7 +150,11 @@ const result = toTree(source, {
 // result.ast.program.tokens now contains JS + Glimmer tokens in source order
 ```
 
-For `.hbs` files via `templateOnly`, pass both flags:
+Without a custom parser, `result.program.tokens` holds the same stream, and each `GlimmerTemplate` has its own part of it as `tokens`.
+
+Lines in the `loc` of Glimmer nodes and tokens end at `\r\n`, `\r`, `\n`, U+2028 and U+2029, as ESLint counts them.
+
+For `.hbs` files via `templateOnly` (or a `filePath` that ends in `.hbs`), pass both flags:
 
 ```js
 toTree(hbsSource, { templateOnly: true, tokens: true });
@@ -174,7 +178,7 @@ const result = toTree(source, {
 });
 ```
 
-The parser receives a placeholder-JS string (templates replaced with backtick expressions of equal length) and must return at least `{ ast }`. Additional fields like `scopeManager`, `visitorKeys`, or `services` are preserved on the returned result.
+The parser receives a placeholder-JS string (templates replaced with backtick expressions of equal length) and must return at least `{ ast }`. Additional fields like `scopeManager`, `visitorKeys`, or `services` are preserved on the returned result. Its node objects are kept as they are, so data keyed on them still works. Each template's Glimmer tree, errors and tokens come from glimmerust's `parseFile`, as on the default path.
 
 ### Visitors
 

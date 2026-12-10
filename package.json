@@ -41,16 +41,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@glimmer/env": "^0.1.7",
-    "@glimmer/syntax": ">= 0.95.0",
-    "content-tag": "^4.2.0",
-    "glimmerust": "link:../glimmerust",
-    "oxc-parser": "^0.130.0"
+    "glimmerust": "link:../glimmerust"
   },
   "devDependencies": {
     "@tsconfig/node-lts": "^24.0.0",
     "@typescript-eslint/parser": "^8.59.3",
     "mitata": "^1.0.34",
+    "oxc-parser": "^0.130.0",
     "oxfmt": "^0.49.0",
     "oxlint": "^1.64.0",
     "publint": "^0.3.20",

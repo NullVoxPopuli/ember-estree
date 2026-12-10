@@ -1,31 +1,58 @@
 /**
  * The Strategy:
  *
- * 1. parse out the <template>...</template> regions (content-tag)
+ * Default path: glimmerust's `parseFile` returns the whole tree, with each
+ * template already a Glimmer subtree. ember-estree then walks the JS/TS part
+ * to link each GlimmerTemplate to its JS parent and run visitors. With
+ * `tokens`, parseFile also gives the token list of the whole file.
+ *
+ * Custom parser path:
+ * 1. find the <template>...</template> regions (glimmerust's findTemplateTags)
  * 2. create placeholder JS for the template regions (backtick/static-block, same char length)
- * 3. parse as js/ts — default: oxc-parser, or a custom parser via options
- * 4. splice in processed Glimmer ASTs, invoking visitors during traversal
+ * 3. parse the placeholder JS with the custom parser
+ * 4. splice in the GlimmerTemplates (and their tokens) that glimmerust's
+ *    parseFile builds, invoking visitors during traversal
  * 5. Merge Glimmer visitor keys into the result
- * 6. Done
  */
 
-import { parseSync, visitorKeys as oxcVisitorKeys } from "oxc-parser";
-import { Preprocessor } from "content-tag";
+import { fileVisitorKeys, findTemplateTags, parseFile } from "glimmerust/gjs";
 
-import { processTemplate, DocumentLines, glimmerVisitorKeys, setParent } from "./transforms.js";
+import { glimmerVisitorKeys, setParent } from "./transforms.js";
 
-// Base visitor-keys map for the outer-AST walk: oxc-parser's own keys (covers
-// standard ESTree + TS), plus the `File` wrapper we add on the default path,
-// plus Glimmer's keys. Used to iterate only declared child slots instead of
-// every enumerable property on every node.
+// Base visitor-keys map for the outer-AST walk: glimmerust's keys for every
+// node type parseFile gives (oxc-parser's keys for ESTree and TS, and the
+// Glimmer keys), plus the `File` wrapper. Used to iterate only declared
+// child slots instead of every enumerable property on every node.
 //
 // When `options.parser` returns `visitorKeys`, callers merge on top — but if
 // their parser's AST is oxc-compatible, this base is already sufficient.
 const DEFAULT_VISITOR_KEYS = {
-  ...oxcVisitorKeys,
+  ...fileVisitorKeys,
   File: ["program"],
-  ...glimmerVisitorKeys,
 };
+
+let hasWarnedAboutMissingFilePath = false;
+
+/**
+ * Pick the file name glimmerust uses to choose between JavaScript and
+ * TypeScript. glimmerust accepts names that end in `.gjs`, `.js`, `.mjs`,
+ * `.cjs`, `.gts`, `.ts`, `.mts` or `.cts`, and throws a TypeError for any
+ * other name. Without a `filePath` the file is parsed as TypeScript, with a
+ * warning the first time.
+ *
+ * @param {string} [filePath]
+ * @return {string}
+ */
+function getGlimmerustFilename(filePath) {
+  if (filePath) return filePath;
+  if (!hasWarnedAboutMissingFilePath) {
+    hasWarnedAboutMissingFilePath = true;
+    console.warn(
+      "ember-estree: pass a filePath to toTree. Without one, the file is parsed as TypeScript.",
+    );
+  }
+  return "input.gts";
+}
 
 // Swap `oldNode` for `newNode` in whichever slot of `parent` currently holds it.
 // Used to splice a GlimmerTemplate directly into the outer AST without
@@ -49,8 +76,6 @@ function replaceInParent(parent, oldNode, newNode) {
   return false;
 }
 
-const preprocessor = new Preprocessor();
-
 // Node types that placeholders parse into (backtick/static-block format)
 const PLACEHOLDER_TYPES = new Set([
   "ExpressionStatement",
@@ -60,79 +85,178 @@ const PLACEHOLDER_TYPES = new Set([
 ]);
 
 /**
+ * Resolve user visitors against the outer AST. A plain object is used
+ * as-is; a factory is called once so callers can introspect the tree before
+ * the walk. Default to `{}` so dispatch can be a bare `visitors[type]` lookup
+ * without null-guards.
+ */
+function resolveVisitors(visitorsOption, outerAst) {
+  return typeof visitorsOption === "function"
+    ? (visitorsOption(outerAst) ?? {})
+    : (visitorsOption ?? {});
+}
+
+/**
  * Parse Ember source and return an ESTree-compatible AST.
  *
  * @param {string} source
  * @param {object} [options]
- * @param {string}  [options.filePath] - File path for language detection
+ * @param {string}  [options.filePath] - File path for language detection. It must end in `.gjs`,
+ *   `.js`, `.mjs` or `.cjs` (JavaScript) or `.gts`, `.ts`, `.mts` or `.cts` (TypeScript); any
+ *   other name throws a TypeError. Without it the file is parsed as TypeScript, with a warning.
  * @param {boolean} [options.tokens] - Generate a flat token stream on the AST (needed by ESLint; skipped by default)
- * @param {boolean} [options.templateOnly] - Parse as raw Glimmer template content (for .hbs)
+ * @param {boolean} [options.templateOnly] - Parse as raw Glimmer template content (for .hbs). A
+ *   `filePath` that ends in `.hbs` does the same. Returns `{ ast, comments, errors }`.
  * @param {function} [options.parser] - Custom JS/TS parser: (placeholderJS) => { ast, scopeManager?, visitorKeys?, services?, ... }.
  *   Recommended to return `visitorKeys` describing the parser's AST; when omitted, oxc-parser's
- *   keys are used (fine for oxc-compatible ASTs, incomplete for parsers that emit bespoke node types).
+ *   keys (from glimmerust) are used (fine for oxc-compatible ASTs, incomplete for parsers that emit bespoke node types).
  * @param {object|function} [options.visitors] - Either a map of `{ [Type]: (node, path) => void }`
- *   handlers, or a factory `(outerAst) => handlers` invoked once after parsing (before any
- *   template splicing) to give callers a view of the raw JS/TS tree. Handlers fire on every
- *   node during traversal — outer JS/TS nodes AND spliced Glimmer subtrees — in a single pass.
+ *   handlers, or a factory `(outerAst) => handlers` invoked once after parsing to give callers
+ *   a view of the tree before the walk. With a custom parser the factory sees the tree before
+ *   template splicing. Handlers fire on every node during traversal — outer JS/TS nodes AND
+ *   Glimmer subtrees — in a single pass.
  *   The pseudo-type `GlimmerBlockParams` fires on any node that carries `blockParams`.
  * @return {object}
  */
 export function toTree(source, options = {}) {
-  const generateTokens = !!options.tokens;
-
-  if (options.templateOnly) {
-    return processTemplate(source, new DocumentLines(source), {
-      templateRange: [0, source.length],
-      tokens: generateTokens,
-    });
+  if (options.templateOnly || options.filePath?.endsWith(".hbs")) {
+    return toTemplateTree(source, options);
   }
 
-  let parseResults = preprocessor.parse(source);
-  // content-tag reports a class's own template before a template that sits
-  // earlier in its heritage clause (`class A extends mixin(<template/>) {
-  // <template/> }`); `toPlaceholderJS` walks the source forward, so it needs
-  // them in source order.
-  parseResults.sort((a, b) => a.range.startUtf16Codepoint - b.range.startUtf16Codepoint);
+  if (options.parser) {
+    return toTreeWithCustomParser(source, options);
+  }
+
+  return toTreeWithGlimmerust(source, options);
+}
+
+/**
+ * Template path, for `.hbs` files. parseFile reads the whole source as one
+ * template. Return the GlimmerTemplate, its comment nodes in source order,
+ * and its errors, as this path always has.
+ */
+function toTemplateTree(source, options) {
+  const filename = options.filePath?.endsWith(".hbs") ? options.filePath : "input.hbs";
+  const file = parseFile(source, { filename, tokens: !!options.tokens });
+  const ast = file.program.body[0];
+  setParent(ast, null);
+  return { ast, comments: file.comments, errors: file.templateErrors };
+}
+
+/**
+ * Default path. parseFile gives the whole tree, and with `tokens` the token
+ * list of the whole file as `program.tokens` and each GlimmerTemplate's part
+ * of it as its `tokens`. It leaves out the `parent` link of each
+ * GlimmerTemplate, so add that here, and run the caller's visitors.
+ */
+function toTreeWithGlimmerust(source, options) {
+  const file = parseFile(source, {
+    filename: getGlimmerustFilename(options.filePath),
+    tokens: !!options.tokens,
+  });
+
+  const visitors = resolveVisitors(options.visitors, file);
+  const hasVisitors = Object.keys(visitors).length > 0;
+  // A file with no `<template` text has no GlimmerTemplate to find.
+  const mayHaveTemplates = source.includes("<template");
+  if (!mayHaveTemplates && !hasVisitors) return file;
+
+  // Guard against dispatching a handler twice on the same node.
+  // Visitors that relocate nodes (e.g. moving Glimmer comments into
+  // `program.comments`) would otherwise fire a second time when the walk
+  // reaches the new location.
+  const seen = new WeakSet();
+
+  function walkWithKeys(node, parentPath) {
+    const path = { node, parent: parentPath?.node ?? null, parentPath };
+
+    if (node.type === "GlimmerTemplate" && !seen.has(node)) {
+      setParent(node, path.parent);
+      // Without visitors, nothing below a template needs a visit.
+      if (!hasVisitors) return;
+    }
+
+    if (hasVisitors && !seen.has(node)) {
+      seen.add(node);
+      const handler = visitors[node.type];
+      if (handler) handler(node, path);
+      if ("blockParams" in node && visitors.GlimmerBlockParams) {
+        visitors.GlimmerBlockParams(node, path);
+      }
+    }
+
+    const keys = DEFAULT_VISITOR_KEYS[node.type];
+    if (!keys) return;
+    for (const key of keys) {
+      const child = node[key];
+      if (!child) continue;
+      if (Array.isArray(child)) {
+        for (const item of child) {
+          if (item && typeof item === "object" && item.type) {
+            walkWithKeys(item, path);
+          }
+        }
+      } else if (typeof child === "object" && child.type) {
+        walkWithKeys(child, path);
+      }
+    }
+  }
+
+  walkWithKeys(file, null);
+  return file;
+}
+
+/**
+ * The GlimmerTemplates of a parseFile result by their start, found by
+ * walking its tree with glimmerust's visitor keys.
+ */
+function getTemplatesByStart(file) {
+  const templatesByStart = new Map();
+  function visit(node) {
+    if (node.type === "GlimmerTemplate") {
+      templatesByStart.set(node.start, node);
+      return;
+    }
+    const keys = fileVisitorKeys[node.type];
+    if (!keys) return;
+    for (const key of keys) {
+      const child = node[key];
+      if (!child) continue;
+      if (Array.isArray(child)) {
+        for (const item of child) {
+          if (item && typeof item === "object" && item.type) visit(item);
+        }
+      } else if (typeof child === "object" && child.type) {
+        visit(child);
+      }
+    }
+  }
+  visit(file.program);
+  return templatesByStart;
+}
+
+/**
+ * Custom parser path. Replace each template with a placeholder of the same
+ * length, parse that with the caller's parser, then splice in the
+ * GlimmerTemplate that parseFile builds for each template, with its tokens.
+ * The caller's nodes stay the same objects, as its scope manager and parser
+ * services are keyed on them.
+ */
+function toTreeWithCustomParser(source, options) {
+  const generateTokens = !!options.tokens;
+  const filename = getGlimmerustFilename(options.filePath);
+
+  // findTemplateTags never throws on a syntax error. A tag with no closing
+  // tag is left out, so the custom parser sees it and reports the error.
+  const { templates: parseResults } = findTemplateTags(source, { filename });
   let js = toPlaceholderJS(source, parseResults);
 
-  const useCustomParser = !!options.parser;
-
-  // Parse the placeholder JS — use custom parser or default oxc
-  let result;
-  if (useCustomParser) {
-    result = options.parser(js);
-    if (!result.ast) {
-      result = { ast: result };
-    }
-  } else {
-    let filename = options.filePath || "input.ts";
-    if (filename.includes(".gts")) {
-      filename = filename.replace(/\.gts$/, ".ts");
-    }
-    let oxcResult = parseSync(filename, js);
-    result = {
-      ast: {
-        type: "File",
-        program: oxcResult.program,
-        comments: oxcResult.comments || [],
-        // oxc's diagnostics for the script. On an unrecoverable error oxc
-        // returns an empty `program.body`; this is how callers tell that apart
-        // from an empty file.
-        errors: oxcResult.errors || [],
-        start: oxcResult.program.start,
-        end: oxcResult.program.end,
-      },
-    };
+  let result = options.parser(js);
+  if (!result.ast) {
+    result = { ast: result };
   }
 
-  // Resolve user visitors against the outer AST. A plain object is used
-  // as-is; a factory is called once so callers can introspect the raw
-  // JS/TS tree before any template splicing. Default to `{}` so downstream
-  // dispatch can be a bare `visitors[type]` lookup without null-guards.
-  const visitors =
-    typeof options.visitors === "function"
-      ? (options.visitors(result.ast) ?? {})
-      : (options.visitors ?? {});
+  const visitors = resolveVisitors(options.visitors, result.ast);
   const hasVisitors = Object.keys(visitors).length > 0;
   // Guard against dispatching a handler twice on the same node.
   // Visitors that relocate nodes (e.g. moving Glimmer comments into
@@ -143,17 +267,17 @@ export function toTree(source, options = {}) {
 
   // Nothing to walk — attach visitor keys and return.
   if (!hasTemplates && !hasVisitors) {
-    if (useCustomParser) {
-      result.visitorKeys = { ...result.visitorKeys, ...glimmerVisitorKeys };
-      result.templateErrors = [];
-      return result;
-    }
-    result.ast.visitorKeys = glimmerVisitorKeys;
-    result.ast.templateErrors = [];
-    return result.ast;
+    result.visitorKeys = { ...result.visitorKeys, ...glimmerVisitorKeys };
+    result.templateErrors = [];
+    return result;
   }
 
-  const codeLines = hasTemplates ? new DocumentLines(source) : null;
+  // parseFile builds each template's Glimmer tree, errors and, with
+  // `tokens`, its tokens from `<template>` to `</template>`. Its JS tree is
+  // not used, as the caller's parser builds that.
+  const templatesByStart = hasTemplates
+    ? getTemplatesByStart(parseFile(source, { filename, tokens: generateTokens }))
+    : null;
   const templateInfos = [];
   // Syntax errors from every template, with ranges in the whole file.
   const templateErrors = [];
@@ -161,62 +285,19 @@ export function toTree(source, options = {}) {
     ? new Map(parseResults.map((r) => [r.range.startUtf16Codepoint, r]))
     : null;
 
-  // Process a matched placeholder node: create Glimmer AST and tokens.
+  // Take the GlimmerTemplate of a matched placeholder node.
   // `placeholderNode` is the original JS/TS node being swapped out; we stash
   // it on templateInfos so consumers can forward its parser-services mapping
   // (e.g. esTreeNodeToTSNodeMap) onto the GlimmerTemplate that replaces it.
   function processPlaceholder(parseResult, placeholderNode) {
-    let templateContent = parseResult.contents;
-    let contentRange = [
-      parseResult.contentRange.startUtf16Codepoint,
-      parseResult.contentRange.endUtf16Codepoint,
-    ];
-    let fullRange = [parseResult.range.startUtf16Codepoint, parseResult.range.endUtf16Codepoint];
-
-    const { ast, errors } = processTemplate(templateContent, codeLines, {
-      templateRange: contentRange,
-      tokens: generateTokens,
-    });
-    templateErrors.push(...errors);
-
-    // Fix the Template root to cover the full <template>...</template> range
-    ast.range = fullRange;
-    ast.start = fullRange[0];
-    ast.end = fullRange[1];
-    ast.loc = {
-      start: codeLines.offsetToPosition(fullRange[0]),
-      end: codeLines.offsetToPosition(fullRange[1]),
-    };
-
-    if (generateTokens) {
-      // Add tokens for the <template> and </template> tags
-      const openEnd = contentRange[0];
-      const closeStart = contentRange[1];
-      const openTag = source.slice(fullRange[0], openEnd);
-      const closeTag = source.slice(closeStart, fullRange[1]);
-      const makeToken = (value, range) => ({
-        type: "Punctuator",
-        value,
-        range,
-        start: range[0],
-        end: range[1],
-        loc: {
-          start: codeLines.offsetToPosition(range[0]),
-          end: codeLines.offsetToPosition(range[1]),
-        },
-      });
-      ast.tokens = [
-        makeToken(openTag, [fullRange[0], openEnd]),
-        ...(ast.tokens || []),
-        makeToken(closeTag, [closeStart, fullRange[1]]),
-      ];
-    }
-
+    const fullRange = [parseResult.range.startUtf16Codepoint, parseResult.range.endUtf16Codepoint];
+    const ast = templatesByStart.get(fullRange[0]);
+    templateErrors.push(...ast.errors);
     templateInfos.push({ utf16Range: fullRange, ast, placeholder: placeholderNode });
     return ast;
   }
 
-  // Check if a node matches a template range
+  // Check if a node matches a template range, and parseFile has its template.
   function matchPlaceholder(node) {
     let range = node.range || [node.start, node.end];
     if (node.type === "ExportDefaultDeclaration" && node.declaration) {
@@ -226,6 +307,7 @@ export function toTree(source, options = {}) {
     const parseResult = templateRangeByStart.get(range[0]);
     if (
       !parseResult ||
+      !templatesByStart.has(range[0]) ||
       (parseResult.range.endUtf16Codepoint !== range[1] &&
         parseResult.range.endUtf16Codepoint !== range[1] + 1)
     ) {
@@ -238,10 +320,9 @@ export function toTree(source, options = {}) {
   // slots instead of every enumerable property on every node. Custom parsers
   // may supply their own keys; those override the defaults for types they
   // recognise, and Glimmer keys stay on top for the spliced subtrees.
-  const allVisitorKeys =
-    useCustomParser && result.visitorKeys
-      ? { ...DEFAULT_VISITOR_KEYS, ...result.visitorKeys, ...glimmerVisitorKeys }
-      : DEFAULT_VISITOR_KEYS;
+  const allVisitorKeys = result.visitorKeys
+    ? { ...DEFAULT_VISITOR_KEYS, ...result.visitorKeys, ...glimmerVisitorKeys }
+    : DEFAULT_VISITOR_KEYS;
 
   function walkWithKeys(node, parentPath) {
     if (!node || !node.type) return;
@@ -318,16 +399,15 @@ export function toTree(source, options = {}) {
   // We replaced each <template>...</template> region with a backtick
   // placeholder before handing the source to the JS/TS parser, so the
   // parser's tokens for those ranges describe the placeholder, not the
-  // real source. Here we swap them out for the real lexemes:
-  //   1. a fabricated `<template>` Punctuator (added in processPlaceholder)
-  //   2. the Glimmer AST's own tokens (from transforms.js)
-  //   3. a fabricated `</template>` Punctuator
-  // so consumers see a position-accurate token stream matching the
-  // original source byte-for-byte across JS and Glimmer regions.
+  // real source. Here we swap them out for the template's own tokens from
+  // parseFile: the `<template>` Punctuator, the tokens of its content, and
+  // the `</template>` Punctuator, so consumers see a position-accurate
+  // token stream matching the original source byte-for-byte across JS and
+  // Glimmer regions.
   //
   // Tokens are sorted by range, so use binary search for O(log n) lookup.
   // Only splice if the caller asked for tokens — otherwise `ti.ast.tokens`
-  // wasn't populated by processPlaceholder, and a custom parser may still
+  // wasn't built by parseFile, and a custom parser may still
   // have returned its own token stream we shouldn't touch.
   const astRoot = result.ast.program || result.ast;
   if (generateTokens && astRoot.tokens) {
@@ -352,17 +432,10 @@ export function toTree(source, options = {}) {
     }
   }
 
-  if (useCustomParser) {
-    result.visitorKeys = { ...result.visitorKeys, ...glimmerVisitorKeys };
-    result.templateInfos = templateInfos;
-    result.templateErrors = templateErrors;
-    return result;
-  }
-
-  // Default path: return bare AST with visitorKeys attached
-  result.ast.visitorKeys = glimmerVisitorKeys;
-  result.ast.templateErrors = templateErrors;
-  return result.ast;
+  result.visitorKeys = { ...result.visitorKeys, ...glimmerVisitorKeys };
+  result.templateInfos = templateInfos;
+  result.templateErrors = templateErrors;
+  return result;
 }
 
 export const parse = toTree;

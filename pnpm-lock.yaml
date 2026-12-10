@@ -8,21 +8,9 @@ importers:
 
   .:
     dependencies:
-      '@glimmer/env':
-        specifier: ^0.1.7
-        version: 0.1.7
-      '@glimmer/syntax':
-        specifier: '>= 0.95.0'
-        version: 0.97.0
-      content-tag:
-        specifier: ^4.2.0
-        version: 4.2.0
       glimmerust:
         specifier: link:../glimmerust
         version: link:../glimmerust
-      oxc-parser:
-        specifier: ^0.130.0
-        version: 0.130.0
     devDependencies:
       '@tsconfig/node-lts':
         specifier: ^24.0.0
@@ -33,6 +21,9 @@ importers:
       mitata:
         specifier: ^1.0.34
         version: 1.0.34
+      oxc-parser:
+        specifier: ^0.130.0
+        version: 0.130.0
       oxfmt:
         specifier: ^0.49.0
         version: 0.49.0
@@ -290,12 +281,6 @@ packages:
 
   '@gar/promisify@1.1.3':
     resolution: {integrity: sha512-k2Ty1JcVojjJFwrg/ThKi2ujJ7XNLYaFGNB/bWT9wGR+oSMJHMa5w+CUq6p/pVrKeNNgA7pCqEcjSnHVoqJQFw==}
-
-  '@glimmer/env@0.1.7':
-    resolution: {integrity: sha512-JKF/a9I9jw6fGoz8kA7LEQslrwJ5jms5CXhu/aqkBWk+PmZ6pTl8mlb/eJ/5ujBGTiQzBhy5AIWF712iA+4/mw==}
-
-  '@glimmer/syntax@0.97.0':
-    resolution: {integrity: sha512-uDUqlAxU40eJHJjMUR6ffdpDp6W53gNvS9YZNrBbf77sUL5xUFsBAaReB3FuyVPbwRg09p5rviioUJ8nyg7BBA==}
 
   '@humanfs/core@0.19.1':
     resolution: {integrity: sha512-5DyQ4+1JEUzejeK1JGICcideyfUbGixgS9jNgex5nqkW+cY7WZhxBigmieN5Qnw9ZosSNVC9KQKyb+GUaGyKUA==}
@@ -1349,9 +1334,6 @@ packages:
   config-chain@1.1.13:
     resolution: {integrity: sha512-qj+f8APARXHrM0hraqXYb2/bOVSV4PvJQlNZ/DVj0QrmNM2q2euizkeuVckQ57J+W0mRH6Hvi+k50M4Jul2VRQ==}
 
-  content-tag@4.2.0:
-    resolution: {integrity: sha512-f/o+F3qSa4gg23I7RWy6cMDxP2nPo99YWusxw2bjne7ZC6Acqqf4uB/+87AekOq1ehTocHH7b7nMd2X4S3NHVw==}
-
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
 
@@ -2132,10 +2114,6 @@ packages:
     resolution: {integrity: sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw==}
     engines: {node: '>=14'}
 
-  simple-html-tokenizer@1.0.0:
-    resolution: {integrity: sha512-ydo9dHOcttfRxVWBglPk7jcBucsuva2zN+5SmUO5eXgUBlxFCZ9CwYEpF30ESzfKsckimVQE+GIbfsgM3mgSdQ==}
-    engines: {node: '>= 20.19'}
-
   smart-buffer@4.2.0:
     resolution: {integrity: sha512-94hK0Hh8rPqQl2xXc3HsaBoOXKV20MToPkcXvwbISWLEs+64sBq5kFgn2kJDHb1Pry9yrP0dxrCI9RRci7RXKg==}
     engines: {node: '>= 6.0.0', npm: '>= 3.0.0'}
@@ -2631,12 +2609,6 @@ snapshots:
       levn: 0.4.1
 
   '@gar/promisify@1.1.3': {}
-
-  '@glimmer/env@0.1.7': {}
-
-  '@glimmer/syntax@0.97.0':
-    dependencies:
-      simple-html-tokenizer: 1.0.0
 
   '@humanfs/core@0.19.1': {}
 
@@ -3447,8 +3419,6 @@ snapshots:
     dependencies:
       ini: 1.3.8
       proto-list: 1.2.4
-
-  content-tag@4.2.0: {}
 
   convert-source-map@2.0.0: {}
 
@@ -4334,8 +4304,6 @@ snapshots:
   signal-exit@3.0.7: {}
 
   signal-exit@4.1.0: {}
-
-  simple-html-tokenizer@1.0.0: {}
 
   smart-buffer@4.2.0: {}
 

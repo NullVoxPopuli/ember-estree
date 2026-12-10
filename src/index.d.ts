@@ -36,9 +36,9 @@ export interface FileNode extends ASTNode {
   program: ASTNode;
   comments: ASTNode[];
   /**
-   * Diagnostics from the JS/TS parser (oxc-parser on the default path). On an
-   * unrecoverable script error oxc returns an empty `program.body`; check
-   * this to tell that apart from an empty file.
+   * Syntax errors in the JS/TS. The tree still covers the rest of the file,
+   * and a node that stands in for code that could not be parsed has
+   * `recovered: "missing"` or `recovered: "bogus"`.
    */
   errors: ParseError[];
   /** Syntax errors from every template in the file. */
@@ -58,7 +58,20 @@ export interface VisitorPath {
 }
 
 export interface ParseOptions {
+  /**
+   * Decides the language. It must end in `.gjs`, `.js`, `.mjs` or `.cjs`
+   * (JavaScript), `.gts`, `.ts`, `.mts` or `.cts` (TypeScript), or `.hbs` (a
+   * template, as with `templateOnly`); any other name throws a `TypeError`.
+   * Without it the file is parsed as TypeScript, and a warning is logged
+   * once.
+   */
   filePath?: string;
+  /**
+   * Parse the source as one Glimmer template, for `.hbs` files. A `filePath`
+   * that ends in `.hbs` does the same. The result is
+   * `{ ast, comments, errors }`: the `GlimmerTemplate`, its comment nodes in
+   * source order, and its syntax errors.
+   */
   templateOnly?: boolean;
   /**
    * Custom JS/TS parser. Called with the placeholder JS string
@@ -73,8 +86,9 @@ export interface ParseOptions {
    * the tree in a single pass.
    *
    * Pass either a plain handler map, or a factory `(outerAst) => handlers`
-   * that's called once after parsing (before template splicing) when you
-   * need a view of the raw JS/TS tree up front.
+   * that's called once after parsing, before the walk, when you need a view
+   * of the tree up front. With a custom `parser` the factory sees the tree
+   * before the templates are spliced in.
    *
    * The pseudo-type `GlimmerBlockParams` fires on any node that carries
    * a `blockParams` array.
@@ -86,6 +100,7 @@ export type VisitorMap = {
   [nodeType: string]: (node: ASTNode, path: VisitorPath) => void;
 };
 
+/** Lines and columns of a source, with lines that end at `\r\n`, `\r`, `\n`, U+2028 and U+2029. */
 export class DocumentLines {
   constructor(source: string);
   positionToOffset(pos: Position): number;
