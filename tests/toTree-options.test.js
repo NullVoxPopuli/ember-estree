@@ -172,7 +172,8 @@ describe("toTree — custom parser", () => {
     const result = toTree(source, {
       parser: (placeholderJS) => {
         // Verify we get valid JS
-        expect(placeholderJS).toContain("`hi");
+        expect(placeholderJS).toContain("void `");
+        expect(placeholderJS.indexOf("hi")).toBe(source.indexOf("hi"));
         expect(placeholderJS.length).toBe(source.length);
         // Return a mock parse result
         return oxcParse(placeholderJS);

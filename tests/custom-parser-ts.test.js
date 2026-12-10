@@ -195,6 +195,32 @@ export default Bar;`;
   });
 });
 
+describe("toTree — custom parser (typescript-eslint) — locations after a multi-line template", () => {
+  it("gives JS after an expression template on its closing line the source column", () => {
+    const source = `const a = <template>\nhi\n</template>, b = 1;`;
+    const result = toTree(source, { parser: tsParseForESLint, tokens: true });
+
+    const b = result.ast.body[0].declarations[1].id;
+    expect(source.slice(...b.range)).toBe("b");
+    expect(b.loc.start).toEqual({ line: 3, column: 13 });
+
+    const bToken = result.ast.tokens.find((t) => t.range[0] === b.range[0]);
+    expect(bToken.loc.start).toEqual({ line: 3, column: 13 });
+  });
+
+  it("gives JS after a class-member template on its closing line the source column", () => {
+    const source = `class A {\n<template>\nhi\n</template> x = 1;\n}`;
+    const result = toTree(source, { parser: tsParseForESLint, tokens: true });
+
+    const x = result.ast.body[0].body.body[1].key;
+    expect(source.slice(...x.range)).toBe("x");
+    expect(x.loc.start).toEqual({ line: 4, column: 12 });
+
+    const xToken = result.ast.tokens.find((t) => t.range[0] === x.range[0]);
+    expect(xToken.loc.start).toEqual({ line: 4, column: 12 });
+  });
+});
+
 describe("toTree — custom parser (typescript-eslint) — visitor paths still work", () => {
   it("visitor path chain reaches TS parent nodes", () => {
     const source = `const Bar = () => <template>{{name}}</template>;`;

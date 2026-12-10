@@ -366,8 +366,11 @@ export const parse = toTree;
  * Replaces <template>...</template> regions with placeholder expressions
  * of the same character length that are valid JS/TS.
  *
- * Expression templates become:  void `content     ` (void + backtick, space-padded)
- * Class member templates become: static{`content  `} (static block, space-padded)
+ * Expression templates become:  void `    content          ` (void + backtick)
+ * Class member templates become: static{`  content         `} (static block)
+ *
+ * The spaces fill the rest of the `<template>` and `</template>` tags,
+ * so every line keeps the columns that it has in the source.
  *
  * The `void` prefix matters at a statement start: a bare backtick literal
  * after an unterminated expression statement continues it as a tagged
@@ -387,7 +390,8 @@ function toPlaceholderJS(source, parseResults) {
   for (const pr of parseResults) {
     const start = pr.range.startUtf16Codepoint;
     const end = pr.range.endUtf16Codepoint;
-    const tplLength = end - start;
+    const contentStart = pr.contentRange.startUtf16Codepoint;
+    const contentEnd = pr.contentRange.endUtf16Codepoint;
 
     parts.push(source.slice(cursor, start));
 
@@ -398,21 +402,33 @@ function toPlaceholderJS(source, parseResults) {
     // leaks into the AST (ember-tooling/ember-eslint-parser#230). The
     // content is discarded when the Glimmer AST is spliced in, so only
     // its length and line structure matter.
-    const content = source
-      .slice(pr.contentRange.startUtf16Codepoint, pr.contentRange.endUtf16Codepoint)
-      .replace(/[`$]/g, " ");
+    const content = source.slice(contentStart, contentEnd).replace(/[`$]/g, " ");
 
-    if (pr.type === "class-member") {
-      const spaces = tplLength - content.length - 10; // "static{`" + "`}" = 10
-      parts.push(`static{\`${content}${" ".repeat(Math.max(0, spaces))}\`}`);
-    } else {
-      const spaces = tplLength - content.length - 7; // "void `" + "`" = 7
-      parts.push(`void \`${content}${" ".repeat(Math.max(0, spaces))}\``);
-    }
+    const [prefix, suffix] = pr.type === "class-member" ? ["static{`", "`}"] : ["void `", "`"];
+
+    /**
+     * The prefix and suffix are shorter than the tags they replace.
+     * Blank the rest of each tag in place, so the content keeps its
+     * columns, and so does the code after the closing tag on its line.
+     */
+    parts.push(
+      prefix,
+      blankOut(source.slice(start + prefix.length, contentStart)),
+      content,
+      blankOut(source.slice(contentEnd, end - suffix.length)),
+      suffix,
+    );
 
     cursor = end;
   }
 
   parts.push(source.slice(cursor));
   return parts.join("");
+}
+
+/**
+ * Line breaks stay, so the parser counts the same lines.
+ */
+function blankOut(text) {
+  return text.replace(/[^\r\n]/g, " ");
 }
