@@ -1,5 +1,16 @@
 # Changelog
 
+## Release (2026-12-10)
+
+* ember-estree 0.9.1 (patch)
+
+#### :bug: Bug Fix
+* `ember-estree`
+  * [#90](https://github.com/NullVoxPopuli/ember-estree/pull/90) Keep source columns after a multi-line template with a custom parser ([@NullVoxPopuli-ai-agent](https://github.com/NullVoxPopuli-ai-agent))
+
+#### Committers: 1
+- @NullVoxPopuli's reduced-access machine account for AI usage ([@NullVoxPopuli-ai-agent](https://github.com/NullVoxPopuli-ai-agent))
+
 ## Release (2026-10-21)
 
 * ember-estree 0.9.0 (minor)
