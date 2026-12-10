@@ -77,12 +77,15 @@ describe("glimmerVisitorKeys", () => {
 });
 
 describe("toTree — script errors", () => {
-  it("reports oxc diagnostics on ast.errors", () => {
+  it("reports script syntax errors on ast.errors and marks the recovered code", () => {
     const ast = toTree("let planets = []);\nconst a = <template>hi</template>;\n");
     expect(ast.errors.length).toBeGreaterThan(0);
     expect(ast.errors[0].message).toMatch(/semicolon/i);
-    // oxc gives up on the whole program for this one.
-    expect(ast.program.body).toEqual([]);
+    const hasBogusNode = (node) =>
+      Boolean(node) &&
+      typeof node === "object" &&
+      (node.recovered === "bogus" || Object.values(node).some(hasBogusNode));
+    expect(hasBogusNode(ast.program)).toBe(true);
   });
 
   it("has no errors for a valid file", () => {
@@ -93,12 +96,14 @@ describe("toTree — script errors", () => {
 });
 
 describe("toTree — error handling", () => {
-  it("throws on invalid JS with a content-tag parse error", () => {
-    expect(() => toTree("console.log('unterminated")).toThrow();
+  it("reports invalid JS on ast.errors", () => {
+    expect(
+      toTree("console.log('unterminated", { filePath: "input.gjs" }).errors.length,
+    ).toBeGreaterThan(0);
   });
 
-  it("throws on invalid template content", () => {
-    expect(() => toTree("<template>{{#if}}</template>")).toThrow();
+  it("reports invalid template content on ast.templateErrors", () => {
+    expect(toTree("<template>{{#if}}</template>").templateErrors.length).toBeGreaterThan(0);
   });
 });
 

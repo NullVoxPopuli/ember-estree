@@ -12,14 +12,22 @@ function createLinter() {
   return new Linter({ configType: "flat" });
 }
 
+// ESLint passes the parser the path of the file it is linting.
+const FILENAME = "component.gjs";
+
 function lint(source, rules = {}) {
   const linter = createLinter();
-  return linter.verify(source, {
-    languageOptions: {
-      parser: emberEstreeParser,
+  return linter.verify(
+    source,
+    {
+      files: ["**/*.gjs"],
+      languageOptions: {
+        parser: emberEstreeParser,
+      },
+      rules,
     },
-    rules,
-  });
+    FILENAME,
+  );
 }
 
 describe("ESLint parser example — invokes ESLint", () => {
@@ -53,6 +61,24 @@ export { x };`;
     const unusedVars = messages.filter((m) => m.ruleId === "no-unused-vars");
     expect(unusedVars.length).toBeGreaterThan(0);
     expect(unusedVars[0].message).toContain("y");
+  });
+
+  it("ESLint reads the comments, including disable directives", () => {
+    const source = `
+// eslint-disable-next-line no-unused-vars
+const y = 1;
+/* todo: tidy */
+const x = <template><h1>Hello</h1></template>;
+export { x };`;
+    const messages = lint(source, {
+      "no-unused-vars": "error",
+      "no-warning-comments": ["error", { terms: ["todo"] }],
+    });
+
+    expect(messages.filter((m) => m.ruleId === "no-unused-vars")).toEqual([]);
+    const warnings = messages.filter((m) => m.ruleId === "no-warning-comments");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].line).toBe(4);
   });
 
   it("no-undef detects undefined variables referenced within a template", () => {
@@ -143,15 +169,20 @@ export { x };`;
       },
     };
 
-    linter.verify(source, {
-      plugins: { custom: plugin },
-      languageOptions: {
-        parser: emberEstreeParser,
+    linter.verify(
+      source,
+      {
+        files: ["**/*.gjs"],
+        plugins: { custom: plugin },
+        languageOptions: {
+          parser: emberEstreeParser,
+        },
+        rules: {
+          "custom/collect-glimmer-nodes": "error",
+        },
       },
-      rules: {
-        "custom/collect-glimmer-nodes": "error",
-      },
-    });
+      FILENAME,
+    );
 
     expect(glimmerNodeTypes).toContain("GlimmerTemplate");
     expect(glimmerNodeTypes).toContain("GlimmerElementNode");
