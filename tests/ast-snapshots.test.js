@@ -435,6 +435,20 @@ describe("AST snapshots — ranges and locs", () => {
     expect(h1.loc.start.line).toBe(2);
   });
 
+  it("lone carriage return in a template keeps node ranges in the source", () => {
+    const source = `const x = <template>a\r<h1>Hello</h1></template>;`;
+    const ast = parse(source);
+    const template = ast.program.body[0].declarations[0].init;
+
+    expect(template.range).toEqual([10, 47]);
+
+    const [text, h1] = template.body;
+    expect(text.range).toEqual([20, 22]);
+    expect(source.slice(text.start, text.end)).toBe("a\r");
+    expect(h1.range).toEqual([22, 36]);
+    expect(source.slice(h1.start, h1.end)).toBe("<h1>Hello</h1>");
+  });
+
   it("multiple templates have correct independent ranges", () => {
     const source = `const A = <template><p>first</p></template>;
 const B = <template><p>second</p></template>;`;
