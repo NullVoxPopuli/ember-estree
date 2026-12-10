@@ -145,14 +145,18 @@ export function toTree(source, options = {}) {
   if (!hasTemplates && !hasVisitors) {
     if (useCustomParser) {
       result.visitorKeys = { ...result.visitorKeys, ...glimmerVisitorKeys };
+      result.templateErrors = [];
       return result;
     }
     result.ast.visitorKeys = glimmerVisitorKeys;
+    result.ast.templateErrors = [];
     return result.ast;
   }
 
   const codeLines = hasTemplates ? new DocumentLines(source) : null;
   const templateInfos = [];
+  // Syntax errors from every template, with ranges in the whole file.
+  const templateErrors = [];
   const templateRangeByStart = hasTemplates
     ? new Map(parseResults.map((r) => [r.range.startUtf16Codepoint, r]))
     : null;
@@ -169,10 +173,11 @@ export function toTree(source, options = {}) {
     ];
     let fullRange = [parseResult.range.startUtf16Codepoint, parseResult.range.endUtf16Codepoint];
 
-    const { ast } = processTemplate(templateContent, codeLines, {
+    const { ast, errors } = processTemplate(templateContent, codeLines, {
       templateRange: contentRange,
       tokens: generateTokens,
     });
+    templateErrors.push(...errors);
 
     // Fix the Template root to cover the full <template>...</template> range
     ast.range = fullRange;
@@ -350,11 +355,13 @@ export function toTree(source, options = {}) {
   if (useCustomParser) {
     result.visitorKeys = { ...result.visitorKeys, ...glimmerVisitorKeys };
     result.templateInfos = templateInfos;
+    result.templateErrors = templateErrors;
     return result;
   }
 
   // Default path: return bare AST with visitorKeys attached
   result.ast.visitorKeys = glimmerVisitorKeys;
+  result.ast.templateErrors = templateErrors;
   return result.ast;
 }
 

@@ -16,6 +16,21 @@ export interface ParseError {
   [key: string]: unknown;
 }
 
+/**
+ * A template syntax error. Handlebars parse errors only have a name and a
+ * message. Errors with a location also have their range and line and column
+ * in the whole file.
+ */
+export interface TemplateError {
+  name: string;
+  message: string;
+  code?: string;
+  range?: [number, number];
+  start?: number;
+  end?: number;
+  loc?: { start: Position; end: Position };
+}
+
 export interface FileNode extends ASTNode {
   type: "File";
   program: ASTNode;
@@ -26,11 +41,14 @@ export interface FileNode extends ASTNode {
    * this to tell that apart from an empty file.
    */
   errors: ParseError[];
+  /** Syntax errors from every template in the file. */
+  templateErrors: TemplateError[];
 }
 
 export interface TemplateResult {
   ast: ASTNode;
   comments: ASTNode[];
+  errors: TemplateError[];
 }
 
 export interface VisitorPath {

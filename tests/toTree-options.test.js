@@ -97,8 +97,8 @@ describe("toTree — error handling", () => {
     expect(() => toTree("console.log('unterminated")).toThrow();
   });
 
-  it("throws on invalid template content", () => {
-    expect(() => toTree("<template>{{#if}}</template>")).toThrow();
+  it("reports invalid template content on ast.templateErrors", () => {
+    expect(toTree("<template>{{#if}}</template>").templateErrors.length).toBeGreaterThan(0);
   });
 });
 

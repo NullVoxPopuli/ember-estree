@@ -2,10 +2,8 @@
  * Glimmer AST → ESTree transform utilities.
  */
 
-import {
-  visitorKeys as rawGlimmerVisitorKeys,
-  preprocess as glimmerPreprocess,
-} from "@glimmer/syntax";
+import { visitorKeys as rawGlimmerVisitorKeys } from "@glimmer/syntax";
+import { preprocess as glimmerPreprocess } from "glimmerust/syntax";
 
 import { tokenize, buildTokenStream } from "./tokens.js";
 
@@ -106,7 +104,12 @@ export function processTemplate(templateContent, codeLines, options = {}) {
     end: codeLines.offsetToPosition(range[1]),
   });
 
-  const ast = glimmerPreprocess(templateContent, { mode: "codemod" });
+  // With `recover: true` glimmerust returns a tree for broken templates and
+  // lists the syntax errors on `ast.errors` instead of throwing.
+  const ast = glimmerPreprocess(templateContent, { mode: "codemod", recover: true });
+  const errors = (ast.errors || []).map((error) =>
+    formatTemplateError(error, { offset, docLines, codeLines }),
+  );
   const comments = [];
   const textNodes = [];
   const emptyTextNodes = [];
@@ -274,6 +277,40 @@ export function processTemplate(templateContent, codeLines, options = {}) {
     );
   }
   ast.contents = templateContent;
+  ast.errors = errors;
 
-  return { ast, comments };
+  return { ast, comments, errors };
+}
+
+/**
+ * Turn a glimmerust error into a plain object with its position in the whole
+ * file. Handlebars parse errors carry no location, so they only get a message.
+ */
+function formatTemplateError(error, { offset, docLines, codeLines }) {
+  const formatted = { name: error.name, message: error.message };
+  if (error.code !== undefined) formatted.code = error.code;
+
+  const location = error.location;
+  if (!location) return formatted;
+
+  const startOffset = getTemplateOffset(location.getStart(), location.startPosition, docLines);
+  const endOffset = getTemplateOffset(location.getEnd(), location.endPosition, docLines);
+  if (startOffset === null || endOffset === null) return formatted;
+
+  const range = [offset + startOffset, offset + endOffset];
+  formatted.range = range;
+  formatted.start = range[0];
+  formatted.end = range[1];
+  formatted.loc = {
+    start: codeLines.offsetToPosition(range[0]),
+    end: codeLines.offsetToPosition(range[1]),
+  };
+  return formatted;
+}
+
+// Prefer the span's own offset, and fall back to its line and column.
+function getTemplateOffset(spanPosition, linePosition, docLines) {
+  if (typeof spanPosition?.offset === "number") return spanPosition.offset;
+  if (linePosition) return docLines.positionToOffset(linePosition);
+  return null;
 }
