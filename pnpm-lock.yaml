@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       glimmerust:
-        specifier: link:../glimmerust
-        version: link:../glimmerust
+        specifier: 0.1.0-alpha.0
+        version: 0.1.0-alpha.0
     devDependencies:
       '@tsconfig/node-lts':
         specifier: ^24.0.0
@@ -1543,6 +1543,10 @@ packages:
     resolution: {integrity: sha512-mZQF/YC9OR8XMGpYlLQqG66RiKwlaQZ7rXTZug28oOYkzOXd0acszuvYHVzPlYmns1aDDSwQkbzFxNOYpWhmig==}
     engines: {node: 18.* || 20.* || >= 22}
     hasBin: true
+
+  glimmerust@0.1.0-alpha.0:
+    resolution: {integrity: sha512-iiFwTGHEoKwB9xwgOz1n0pPK9McMeE8d90BaVlAw4h+sRyf9347j+dmBaIRRjAHnNnI6Ra+BNfKnyhJo1uR6mg==}
+    engines: {node: '>=22'}
 
   glob-parent@5.1.2:
     resolution: {integrity: sha512-AOIgSQCepiJYwP3ARnGx+5VnTu2HBYdzbGP45eLw1vr3zB3vZLeyed1sC9hnbcOc9/SrMyM5RPQrkGz4aS9Zow==}
@@ -3678,6 +3682,8 @@ snapshots:
     transitivePeerDependencies:
       - bluebird
       - supports-color
+
+  glimmerust@0.1.0-alpha.0: {}
 
   glob-parent@5.1.2:
     dependencies:

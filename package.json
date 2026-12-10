@@ -41,7 +41,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "glimmerust": "link:../glimmerust"
+    "glimmerust": "0.1.0-alpha.0"
   },
   "devDependencies": {
     "@tsconfig/node-lts": "^24.0.0",
